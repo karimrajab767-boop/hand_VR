@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Virtual Hand World</title></head>
+<body>
+<canvas id="scene"></canvas>
+<video id="cam" playsinline muted></video>
+<div id="hud">
+  <div class="panel top">
+    <button id="start">Start Camera</button>
+    <button id="calib" class="sec">Calibrate (optional)</button>
+    <div class="row"><span>Camera</span><b id="s-cam">idle</b></div>
+    <div class="row"><span>Tracking</span><b id="s-track">—</b></div>
+    <div class="row"><span>Confidence</span><b id="s-conf">—</b></div>
+    <div class="row"><span>Left</span><b id="s-left">—</b></div>
+    <div class="row"><span>Right</span><b id="s-right">—</b></div>
+    <div class="row"><span>Render FPS</span><b id="s-fps">—</b></div>
+    <div class="row"><span>Track FPS</span><b id="s-tfps">—</b></div>
+    <div class="row"><span>Cube</span><b id="s-cube">idle</b></div>
+  </div>
+  <div class="panel guide">
+    <b>Gestures</b>
+    <span>🤏 Pinch — grab cube</span><span>🖐 Open palm</span><span>☝ Point — hover</span><span>✊ Fist</span>
+    <span>Two hands pinch — scale / roll</span><span>D debug · C calibrate</span>
+  </div>
+  <div id="cal"></div>
+  <pre id="debug"></pre>
+  <div id="msg"></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body></html>

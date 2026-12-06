@@ -1,0 +1,14 @@
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#05070d;overflow:hidden;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#bfeaff}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+#cam{position:fixed;right:12px;bottom:12px;width:160px;height:120px;transform:scaleX(-1);opacity:.55;border:1px solid #1d4a63;border-radius:8px;object-fit:cover;display:none}
+#hud{position:fixed;inset:0;pointer-events:none}
+.panel{position:absolute;padding:10px 12px;background:rgba(6,14,24,.55);border:1px solid rgba(80,200,255,.25);border-radius:10px;backdrop-filter:blur(6px)}
+.top{left:12px;top:12px;min-width:200px;pointer-events:auto}.guide{left:12px;bottom:12px;display:flex;flex-direction:column;gap:2px;opacity:.8}
+.row{display:flex;justify-content:space-between;gap:16px}.row span{opacity:.6}
+button{width:100%;margin-bottom:8px;padding:8px;background:linear-gradient(90deg,#0ea5e9,#8b5cf6);color:#fff;border:0;border-radius:8px;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+#msg{position:absolute;left:50%;top:14px;transform:translateX(-50%);color:#ffb4b4;max-width:70%;text-align:center}
+button.sec{background:rgba(80,200,255,.15);border:1px solid rgba(80,200,255,.35);font-weight:500}
+#cal{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(6,14,24,.7);border:1px solid rgba(80,200,255,.3);display:none;pointer-events:auto}
+#cal button{display:inline;width:auto;margin:0 0 0 10px;padding:3px 10px}
+#debug{position:absolute;right:12px;top:12px;margin:0;padding:8px 10px;background:rgba(6,14,24,.7);border:1px solid rgba(80,200,255,.25);border-radius:8px;font-size:11px;display:none;white-space:pre}
