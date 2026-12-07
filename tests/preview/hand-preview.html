@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Phase 2 — Hand Model Preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; color: #cfe9ff; font: 13px/1.4 system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 18px; top: 16px; padding: 10px 14px; background: rgba(8, 16, 28, .72); border: 1px solid #1d3a55; border-radius: 10px; }
+  #hud b { color: #8fe6ff; }
+  #labels { position: fixed; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 8.2vw; color: #9db6c8; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud"><b>Phase 2 hand preview</b> — synthetic landmarks (no webcam)</div>
+<div id="labels"><span>Open</span><span>Point</span><span>Pinch</span><span>Fist</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { VirtualHands } from '/src/world/virtualHands.js';
+import { FINGERS } from '/src/world/handModel.js';
+import { createCamera } from '/src/world/camera.js';
+import { createLighting } from '/src/world/lighting.js';
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070d);
+scene.fog = new THREE.FogExp2(0x05070d, 0.045);
+createLighting(scene);
+const grid = new THREE.GridHelper(30, 60, 0x2a6a8a, 0x12263a); grid.position.y = -1.6; scene.add(grid);
+const camera = createCamera(innerWidth / innerHeight);
+const vh = new VirtualHands(scene);
+
+function basePoints() {
+  const P = Array.from({ length: 21 }, () => new THREE.Vector3());
+  for (const f of FINGERS) f.landmarks.forEach((li, k) => P[li].set(f.path[k + 1][0], f.path[k + 1][1], f.path[k + 1][2]));
+  return P;
+}
+
+// Rotate a finger's 3 phalanges from its MCP toward the palm (-Z / downward).
+function curl(P, name, angles) {
+  const f = FINGERS.find(x => x.name === name), L = f.landmarks;
+  const lens = [];
+  for (let k = 1; k < 4; k++) lens.push(new THREE.Vector3(f.path[k + 1][0] - f.path[k][0], f.path[k + 1][1] - f.path[k][1], f.path[k + 1][2] - f.path[k][2]).length());
+  const p = P[L[0]].clone();
+  for (let k = 0; k < 3; k++) {
+    const a = angles[k] * Math.PI / 180;
+    p.add(new THREE.Vector3(0, Math.cos(a), -Math.sin(a)).multiplyScalar(lens[k]));
+    P[L[k + 1]].copy(p);
+  }
+}
+
+function pose(name) {
+  const P = basePoints();
+  if (name === 'fist') {
+    for (const n of ['index', 'middle', 'ring', 'pinky']) curl(P, n, [20, 105, 175]);
+    curl(P, 'thumb', [15, 60, 90]);
+  } else if (name === 'point') {
+    for (const n of ['middle', 'ring', 'pinky']) curl(P, n, [20, 105, 175]);
+    curl(P, 'thumb', [10, 55, 85]);
+  } else if (name === 'pinch') {
+    const meet = new THREE.Vector3(0.55, 1.04, 0.05);
+    for (const n of ['middle', 'ring', 'pinky']) curl(P, n, [10, 45, 60]);
+    P[8].copy(meet); P[7].lerp(meet, 0.55); P[6].lerp(meet, 0.22);
+    P[4].copy(meet); P[3].lerp(meet, 0.55); P[2].lerp(meet, 0.18);
+  }
+  return P;
+}
+
+function planeFor(name, x, y, s = 0.5) {
+  const P = pose(name), a = new Float32Array(63);
+  P.forEach((p, i) => { a[i * 3] = p.x * s + x; a[i * 3 + 1] = p.y * s + y; a[i * 3 + 2] = p.z * s; });
+  return a;
+}
+
+const names = ['open', 'point', 'pinch', 'fist'];
+const xs = [-1.68, -0.56, 0.56, 1.68];
+const tracks = names.map((n, i) => ({ id: i + 1, label: i % 2 ? 'Right' : 'Left', plane: planeFor(n, xs[i], -0.46), alpha: 1, gesture: n === 'pinch' ? 'pinch' : n }));
+
+function render() {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  vh.update(camera, tracks);
+  renderer.render(scene, camera);
+}
+addEventListener('resize', render);
+render();
+window.__previewStats = () => {  const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  const px = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const buckets = [0, 0, 0, 0]; let skin = 0, lit = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    if (r > 34 && r > b + 8 && g > 18) {
+      skin++;
+      const x = (i / 4) % w;
+      const idx = Math.min(3, Math.floor(x / (w / 4)));
+      buckets[idx]++;
+    }
+    if (r + g + b > 45) lit++;
+  }
+  return { width: w, height: h, skin, lit, buckets };
+};
+window.__vh = vh; window.__scene = scene; window.__camera = camera; window.__renderer = renderer;
+window.__ready = true;
+</script>
+</body>
+</html>
