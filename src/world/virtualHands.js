@@ -9,8 +9,8 @@ import {
 // only deforms vertices. One draw call per hand.
 const HAND_GEOMETRY = buildHandGeometry();
 const SKIN = {
-  color: 0xf5b992, roughness: 0.66, metalness: 0.0,
-  emissive: 0x8a4a30, emissiveIntensity: 0.8, side: THREE.DoubleSide,
+  color: 0xefc0a1, roughness: 0.72, metalness: 0.0,
+  emissive: 0x4a2418, emissiveIntensity: 0.30, side: THREE.FrontSide,
 };
 
 class Rig {

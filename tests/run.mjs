@@ -3,3 +3,4 @@ await import('./phase1.mjs');
 await import('./phase2.mjs');
 await import('./phase2hands.mjs');
 await import('./phase3.mjs');
+await import('./phase42hand.mjs');
