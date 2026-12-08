@@ -34,7 +34,19 @@ class SimpleRay {
 }
 
 export class InteractionManager {
-  constructor({ camera, target, hitTargets, onChange = () => {}, now = () => performance.now(), raycast = null }) {
+  constructor({
+    camera,
+    target,
+    hitTargets,
+    onChange = () => {},
+    now = () => performance.now(),
+    raycast = null,
+    resolveTarget = null,    // (hit) => targetObject|null
+    onGrab = null,           // ({ key, hit, target }) => void
+    onRelease = null,        // ({ key, target, hover }) => void
+    onHover = null,          // ({ key, hit, target }|null) => void
+    allowTwoHand = true,
+  }) {
     this.camera = camera;
     this.target = target;
     this.hitTargets = hitTargets;
@@ -48,6 +60,19 @@ export class InteractionManager {
     this.state = 'idle'; // external label
     this.hoveredKey = null;
     this.lastReleaseAt = 0;
+    this.resolveTarget = resolveTarget;
+    this.onGrab = onGrab;
+    this.onRelease = onRelease;
+    this.onHover = onHover;
+    this.allowTwoHand = allowTwoHand;
+    this.activeTarget = target;
+    this.activeHit = null;
+  }
+
+  setTargets(hitTargets, target = this.target) {
+    this.hitTargets = hitTargets;
+    this.target = target;
+    if (!this.grab.active) this.activeTarget = target;
   }
 
   // NDC comes from the shared CoordinateMapper (same plane the virtual hands are drawn on).
@@ -83,7 +108,7 @@ export class InteractionManager {
 
     // Other pinching hand for two-hand transform (not the holder)
     let otherPinchEntry = null;
-    if (this.sm.holderKey) {
+    if (this.allowTwoHand && this.sm.holderKey) {
       for (const e of entries) {
         if (e.key !== this.sm.holderKey && e.pinch) { otherPinchEntry = e; break; }
       }
@@ -105,23 +130,31 @@ export class InteractionManager {
       const grabHand = byKey.get(this.sm.holderKey) || candidateEntry;
       if (grabHand) {
         this.ray.raycaster.setFromCamera(grabHand.ndc, this.camera);
-        const ok = this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.target);
+        this.activeHit = grabHand.hit || this.activeHit;
+        const resolved = this.resolveTarget ? this.resolveTarget(this.activeHit) : this.target;
+        this.activeTarget = resolved || this.target;
+        const ok = this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.activeTarget);
         if (!ok) {
           // Failed to start (no plane hit) - reset state machine
           this.sm.reset();
+          this.activeTarget = this.target;
+          this.activeHit = null;
         } else {
-          // Snap-free: keep object at initial position (offset already encodes it).
-          // No jump because offset = obj.position - hitPoint.
+          this.onGrab?.({ key: this.sm.holderKey, hit: this.activeHit, target: this.activeTarget });
         }
       } else {
         this.sm.reset();
       }
     } else if (step.action === 'release') {
+      const releasedTarget = this.activeTarget;
       this._doRelease();
       this.sm.acknowledgeRelease();
+      this.onRelease?.({ key: this.sm.holderKey || null, target: releasedTarget, hover: hoverEntry || null });
+      this.activeTarget = this.target;
+      this.activeHit = null;
     } else if (step.action === 'beginTwoHand') {
       if (holderEntry && otherPinchEntry) {
-        this.xf.begin(this.sm.holderKey, holderEntry.ndc, otherPinchEntry.key, otherPinchEntry.ndc, this.target);
+        this.xf.begin(this.sm.holderKey, holderEntry.ndc, otherPinchEntry.key, otherPinchEntry.ndc, this.activeTarget);
       } else {
         this.sm.twoHand = false;
       }
@@ -130,7 +163,7 @@ export class InteractionManager {
       // Re-anchor grab from current holder position to avoid a jump after scaling.
       if (holderEntry) {
         this.ray.raycaster.setFromCamera(holderEntry.ndc, this.camera);
-        this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.target);
+        this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.activeTarget);
       }
     }
 
@@ -140,17 +173,17 @@ export class InteractionManager {
         const a = byKey.get(this.xf.hands?.[0]);
         const b = byKey.get(this.xf.hands?.[1]);
         if (a && b && a.pinch && b.pinch) {
-          this.xf.update(a.ndc, b.ndc, this.target);
+          this.xf.update(a.ndc, b.ndc, this.activeTarget);
         } else {
           // one hand dropped out of transform unexpectedly
           this.xf.end();
           this.sm.twoHand = false;
           this.ray.raycaster.setFromCamera(holderEntry.ndc, this.camera);
-          this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.target);
+          this.grab.begin(this.sm.holderKey, this.ray.raycaster, this.camera, this.activeTarget);
         }
       } else {
         this.ray.raycaster.setFromCamera(holderEntry.ndc, this.camera);
-        this.grab.drag(this.ray.raycaster, this.target);
+        this.grab.drag(this.ray.raycaster, this.activeTarget);
       }
     }
 
@@ -166,6 +199,7 @@ export class InteractionManager {
     const label = this._label(this.sm.state, hovered);
     if (label !== this.state) { this.state = label; this.onChange(label); }
     this.hoveredKey = hovered ? hoverKey : null;
+    this.onHover?.(hoverEntry ? { key: hoverEntry.key, hit: hoverEntry.hit, target: this.resolveTarget ? this.resolveTarget(hoverEntry.hit) : this.target } : null);
 
     return {
       state: this.sm.state,
@@ -177,6 +211,8 @@ export class InteractionManager {
       trackingLost: this.sm.state === IState.TRACKING_LOST,
       candidate: this.sm.state === IState.PINCH_CANDIDATE,
       releasedPulse: this.sm.state === IState.RELEASING,
+      target: this.activeTarget,
+      hit: hoverEntry?.hit || this.activeHit || null,
     };
   }
 

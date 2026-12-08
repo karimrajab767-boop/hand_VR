@@ -12,6 +12,7 @@ import { createWorld } from '../world/scene.js';
 import { VirtualHands } from '../world/virtualHands.js';
 import { InteractionManager } from '../interaction/interactionManager.js';
 import { RaycastController } from '../interaction/raycastController.js';
+import { ChessInteraction } from '../interaction/chessInteraction.js';
 
 export class App {
   constructor() {
@@ -22,13 +23,24 @@ export class App {
     this.smoother = new HandSmoother(); this.gestures = new GestureRecognizer(); this.manager = new TrackManager();
     this.mapper = new CoordinateMapper(); this.calib = new Calibration(); this.debug = new DebugPanel(document.getElementById('debug'));
     this.onResize(); addEventListener('resize', () => this.onResize());
+    const hitTargets = [];
+    if (this.world.chess?.hitTargets) hitTargets.push(...this.world.chess.hitTargets);
+    if (this.world.proxy) hitTargets.push(this.world.proxy); // Phase 3 cube kept as regression object
     this.interaction = new InteractionManager({
       camera: this.camera,
       target: this.world.cube,
-      hitTargets: [this.world.proxy],
+      hitTargets: hitTargets.length ? hitTargets : [this.world.proxy],
       raycast: new RaycastController(),
+      allowTwoHand: false,
       onChange: s => { this.state.set({ cube: s }); },
     });
+    this.chess = this.world.chess ? new ChessInteraction({ board: this.world.chessboard, pieces: this.world.chess, interaction: this.interaction }) : null;
+    // Allow cube grabs too (regression object) while chess owns piece grabs.
+    if (this.chess) {
+      const baseResolve = this.interaction.resolveTarget;
+      this.interaction.resolveTarget = (hit) => baseResolve(hit) || (hit?.object === this.world.proxy ? this.world.cube : null);
+      this.interaction.allowTwoHand = true; // cube still supports two-hand scaling; chess path ignores scaling effect on pieces except through target
+    }
     this.frames = []; this.slow = 0; this.last = performance.now(); this.vis = []; this.live = []; this.lastDet = 0; this.inferMs = 0; this.fpsT = 0; this.rt = 0;
     this.tracker = new HandTracker({ video: this.hud.el.video, onFrame: f => this.onTrack(f), onStatus: s => this.state.set({ camera: s }) });
     this.hud.onStart(() => this.start()); this.hud.onCalibrate(() => this.startCalibration());
@@ -85,7 +97,8 @@ export class App {
       if (this.manager.state(tr, t) !== 'fading') this.live.push(tr);
     }
     const r = this.interaction.update(this.live, t);
-    this.world.setFeedback(r);
+    const chessState = this.chess ? this.chess.update(r) : null;
+    this.world.setFeedback({ ...r, chess: chessState });
     this.vhands.update(this.camera, this.vis);
     this.world.update(dt, r.grabbed); this.world.render();
     this.frames.push(now); while (now - this.frames[0] > 1000) this.frames.shift();

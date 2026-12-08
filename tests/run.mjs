@@ -5,3 +5,4 @@ await import('./phase2hands.mjs');
 await import('./phase3.mjs');
 await import('./phase42hand.mjs');
 await import('./phase43env.mjs');
+await import('./phase44chess.mjs');

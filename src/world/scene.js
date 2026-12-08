@@ -4,6 +4,8 @@ import { createRoom } from './room.js';
 import { createTable } from './table.js';
 import { fitCamera } from './camera.js';
 import { CUBE } from './layout.js';
+import { createChessboard } from './chessboard.js';
+import { createChessPieces } from './chessPieces.js';
 
 export function createWorld(canvas, camera) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -19,6 +21,10 @@ export function createWorld(canvas, camera) {
   createLighting(scene);
   createRoom(scene);
   createTable(scene, renderer);
+
+  // Phase 4.4: chessboard + pieces occupy the tabletop centre.
+  const chessboard = createChessboard(scene);
+  const chess = createChessPieces(scene);
 
   // Cube: invisible larger proxy (forgiving hit target) + visible mesh + edges + halo.
   // It is the Phase 3 practice object, kept on the table but off-centre so the middle
@@ -66,7 +72,7 @@ export function createWorld(canvas, camera) {
   });
 
   return {
-    renderer, scene, cube, body, proxy, glow, setFeedback,
+    renderer, scene, cube, body, proxy, glow, chessboard, chess, setFeedback,
     update(dt, held) {
       _t += dt;
       if (!held) cube.rotation.y += dt * 0.35;

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Phase 4.4 — Chessboard Preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #241b14; overflow: hidden; color: #f3e7d6; font: 13px/1.4 system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 18px; top: 16px; padding: 8px 12px; background: rgba(30, 22, 15, .72); border: 1px solid rgba(255, 220, 180, .22); border-radius: 9px; pointer-events: none; }
+  #hud b { color: #ffd9a8; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud"><b>Phase 4.4 chessboard preview</b> —" <span id="caption">overview</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { VirtualHands } from '/src/world/virtualHands.js';
+import { createCamera, fitCamera } from '/src/world/camera.js';
+import { createWorld } from '/src/world/scene.js';
+import { poseLandmarks } from './poseMath.mjs';
+
+const params = new URLSearchParams(location.search);
+let mode = params.get('mode') || 'overview';
+
+const canvas = document.getElementById('scene');
+const mapCamera = createCamera(innerWidth / innerHeight);
+const viewCamera = createCamera(innerWidth / innerHeight);
+const world = createWorld(canvas, viewCamera);
+const vh = new VirtualHands(world.scene);
+
+const SCALE = 0.55;
+function planeFor(name, x, y) {
+  const a = new Float32Array(63);
+  poseLandmarks(name).forEach((p, i) => {
+    a[i * 3] = p.x * SCALE + x;
+    a[i * 3 + 1] = p.y * SCALE + y;
+    a[i * 3 + 2] = p.z * SCALE;
+  });
+  return a;
+}
+
+const tracks = [
+  { id: 1, label: 'Left', plane: planeFor('open', -0.95, -0.35), alpha: 1, gesture: 'open_palm' },
+  { id: 2, label: 'Right', plane: planeFor('relaxed', 0.95, -0.35), alpha: 1, gesture: 'open_palm' },
+];
+
+function findPiece(square) { return world.chess.pieces.find(p => p.square === square); }
+function makeHandForPiece(piece, { pinching = false } = {}) {
+  // Approximate mapping: place a synthetic hand over the piece in camera-mapped plane coords.
+  const x = piece.root.position.x / 1.15;
+  const y = (piece.root.position.y - 0.45);
+  const pose = pinching ? 'pinch' : 'point';
+  return { id: 2, label: 'Right', plane: planeFor(pose, x * 1.2, y + 0.18), alpha: 1, gesture: pinching ? 'pinch' : 'pointing' };
+}
+let scripted = null;
+window.__pickPiece = (square = 'e2') => {
+  const p = findPiece(square); if (!p) return null;
+  world.chess.setSelected(p, true); world.chess.liftPiece(p, true);
+  world.chessboard.clearHighlights(); world.chessboard.highlightSquare(square, 'origin');
+  scripted = { mode: 'held', piece: p, from: square, to: null };
+  return { ok: true, square, id: p.id, pos: p.root.position.toArray() };
+};
+window.__movePiece = (from = 'e2', to = 'e4') => {
+  const p = findPiece(from); if (!p) return null;
+  const sq = world.chessboard.squares.get(to); if (!sq) return { ok:false };
+  world.chess.setSelected(p, true); world.chess.liftPiece(p, true);
+  p.root.position.set(sq.world.x, p.baseY + 0.12, sq.world.z);
+  world.chessboard.clearHighlights(); world.chessboard.highlightSquare(from,'origin'); world.chessboard.highlightSquare(to,'target');
+  scripted = { mode:'held', piece:p, from, to };
+  return { ok:true, from,to,id:p.id, pos:p.root.position.toArray() };
+};
+window.__snapPiece = (from='e2', to='e4') => {
+  const p = findPiece(from) || scripted?.piece; if (!p) return null;
+  const sq = world.chessboard.squares.get(to); if (!sq) return { ok:false };
+  world.chess.placePiece(p, sq.col, sq.row); world.chess.liftPiece(p,false); world.chess.setSelected(p,false);
+  world.chessboard.clearHighlights(); scripted = null;
+  return { ok:true, square:p.square, id:p.id, pos:p.root.position.toArray() };
+};
+window.__invalidDrop = (from='d2') => {
+  const p = findPiece(from); if(!p) return null;
+  const home = { x:p.root.position.x, y:p.root.position.y, z:p.root.position.z, square:p.square };
+  world.chess.setSelected(p,true); world.chess.liftPiece(p,true);
+  p.root.position.set(3.2, p.baseY + 0.12, 0.6);
+  world.chessboard.clearHighlights(); world.chessboard.highlightSquare(from,'invalid');
+  scripted = { mode:'invalid', piece:p, from, to:null, home };
+  return { ok:true, from, id:p.id, pos:p.root.position.toArray() };
+};
+window.__returnPiece = () => {
+  const p = scripted?.piece; if(!p) return {ok:false};
+  world.chess.resetPiece(p); world.chessboard.clearHighlights(); scripted=null;
+  return { ok:true, id:p.id, square:p.square, pos:p.root.position.toArray() };
+};
+window.__scripted = () => scripted ? {mode:scripted.mode, id:scripted.piece?.id, from:scripted.from, to:scripted.to, pos:scripted.piece?.root?.position?.toArray?.()} : null;
+
+function copyMapCameraToView() {
+  viewCamera.position.copy(mapCamera.position);
+  viewCamera.quaternion.copy(mapCamera.quaternion);
+  viewCamera.fov = mapCamera.fov;
+  viewCamera.aspect = mapCamera.aspect;
+  viewCamera.updateProjectionMatrix();
+  viewCamera.updateMatrixWorld();
+}
+
+function setMode(next) {
+  mode = next;
+  if (mode === 'close') {
+    viewCamera.position.set(0.9, 1.55, 1.8);
+    viewCamera.lookAt(0, 0.05, 0.0);
+    viewCamera.fov = 38;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else if (mode === 'white') {
+    viewCamera.position.set(0.0, 1.0, 1.25);
+    viewCamera.lookAt(0, 0.05, 0.7);
+    viewCamera.fov = 42;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else if (mode === 'black') {
+    viewCamera.position.set(0.0, 1.0, -1.25);
+    viewCamera.lookAt(0, 0.05, -0.7);
+    viewCamera.fov = 42;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else if (mode === 'wide') {
+    viewCamera.position.set(0, 2.60, 5.45);
+    viewCamera.lookAt(0, 0.55, -0.2);
+    viewCamera.fov = 64;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else {
+    copyMapCameraToView();
+  }
+  document.getElementById('caption').textContent = mode;
+}
+
+addEventListener('resize', () => {
+  fitCamera(mapCamera, innerWidth / innerHeight);
+  fitCamera(viewCamera, innerWidth / innerHeight);
+  if (mode === 'overview' || mode === 'hands') copyMapCameraToView();
+});
+
+fitCamera(mapCamera, innerWidth / innerHeight);
+setMode(mode);
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  world.update(dt, false);
+  if (mode === 'hands' || scripted) {
+    let useTracks = tracks;
+    if (scripted?.piece) {
+      useTracks = [tracks[0], makeHandForPiece(scripted.piece, { pinching: true })];
+      world.setFeedback({ hover:false,candidate:false,grabbed:true,twoHand:false,trackingLost:false,releasedPulse:false });
+    }
+    vh.update(mapCamera, useTracks);
+  } else {
+    for (const r of vh.rigs) r.g.visible = false;
+  }
+  world.renderer.render(world.scene, viewCamera);
+}
+requestAnimationFrame(frame);
+
+window.__ready = true;
+window.__world = world;
+window.__vh = vh;
+window.__setMode = setMode;
+window.__stats = () => ({
+  mode,
+  pieces: world.chess?.pieces?.length ?? 0,
+  squares: world.chessboard?.squares?.size ?? 0,
+  selected: world.chess?.pieces?.filter(p=>p.selected).map(p=>({id:p.id,square:p.square,pos:p.root.position.toArray()})) ?? [],
+  camera: viewCamera.position.toArray().map(v => +v.toFixed(3)),
+  fov: +viewCamera.fov.toFixed(2),
+  drawCalls: world.renderer.info.render.calls,
+  triangles: world.renderer.info.render.triangles,
+  hands: vh.rigs.filter(r => r.id !== null).length,
+  cube: world.cube.position.toArray(),
+});
+</script>
+</body>
+</html>
