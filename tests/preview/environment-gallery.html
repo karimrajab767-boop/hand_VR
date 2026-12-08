@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Phase 4.3 — Environment Preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #241b14; overflow: hidden; color: #f3e7d6; font: 13px/1.4 system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 18px; top: 16px; padding: 8px 12px; background: rgba(30, 22, 15, .72); border: 1px solid rgba(255, 220, 180, .22); border-radius: 9px; pointer-events: none; }
+  #hud b { color: #ffd9a8; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud"><b>Phase 4.3 environment preview</b> — <span id="caption">overview</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { VirtualHands } from '/src/world/virtualHands.js';
+import { createCamera, fitCamera } from '/src/world/camera.js';
+import { createWorld } from '/src/world/scene.js';
+import { poseLandmarks } from './poseMath.mjs';
+
+const params = new URLSearchParams(location.search);
+let mode = params.get('mode') || 'overview';
+
+const canvas = document.getElementById('scene');
+const mapCamera = createCamera(innerWidth / innerHeight);   // the plane the real hands are mapped onto
+const viewCamera = createCamera(innerWidth / innerHeight);
+const world = createWorld(canvas, viewCamera);
+const vh = new VirtualHands(world.scene);
+
+const SCALE = 0.55;
+function planeFor(name, x, y) {
+  const a = new Float32Array(63);
+  poseLandmarks(name).forEach((p, i) => {
+    a[i * 3] = p.x * SCALE + x;
+    a[i * 3 + 1] = p.y * SCALE + y;
+    a[i * 3 + 2] = p.z * SCALE;
+  });
+  return a;
+}
+
+const tracks = [
+  { id: 1, label: 'Left', plane: planeFor('open', -0.95, -0.35), alpha: 1, gesture: 'open_palm' },
+  { id: 2, label: 'Right', plane: planeFor('relaxed', 0.95, -0.35), alpha: 1, gesture: 'open_palm' },
+];
+
+function copyMapCameraToView() {
+  viewCamera.position.copy(mapCamera.position);
+  viewCamera.quaternion.copy(mapCamera.quaternion);
+  viewCamera.fov = mapCamera.fov;
+  viewCamera.aspect = mapCamera.aspect;
+  viewCamera.updateProjectionMatrix();
+  viewCamera.updateMatrixWorld();
+}
+
+function setMode(next) {
+  mode = next;
+  if (mode === 'close') {
+    viewCamera.position.set(0.75, 1.25, 2.35);
+    viewCamera.lookAt(0.15, 0, 0.45);
+    viewCamera.fov = 38;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else if (mode === 'wide') {
+    viewCamera.position.set(0, 2.60, 5.45);
+    viewCamera.lookAt(0, 0.55, -0.2);
+    viewCamera.fov = 64;
+    viewCamera.aspect = innerWidth / innerHeight;
+    viewCamera.updateProjectionMatrix();
+    viewCamera.updateMatrixWorld();
+  } else {
+    copyMapCameraToView();
+  }
+  document.getElementById('caption').textContent = mode;
+}
+
+addEventListener('resize', () => {
+  fitCamera(mapCamera, innerWidth / innerHeight);
+  fitCamera(viewCamera, innerWidth / innerHeight);
+});
+fitCamera(mapCamera, innerWidth / innerHeight);
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  world.update(dt, false);
+  if (mode === 'hands') {
+    vh.update(mapCamera, tracks);
+  } else {
+    for (const r of vh.rigs) r.g.visible = false;
+  }
+  world.renderer.render(world.scene, viewCamera);
+}
+setMode(mode);
+requestAnimationFrame(frame);
+
+window.__ready = true;
+window.__world = world;
+window.__vh = vh;
+window.__tracks = tracks;
+window.__mapCamera = mapCamera;
+window.__viewCamera = viewCamera;
+window.__setMode = setMode;
+window.__stats = () => ({
+  mode,
+  camera: viewCamera.position.toArray().map(v => +v.toFixed(3)),
+  fov: +viewCamera.fov.toFixed(2),
+  drawCalls: world.renderer.info.render.calls,
+  triangles: world.renderer.info.render.triangles,
+  hands: vh.rigs.filter(r => r.id !== null).length,
+});
+</script>
+</body>
+</html>
